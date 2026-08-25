@@ -1,0 +1,19 @@
+{
+  "first_run": false,
+  "language": "ru",
+  "theme": "default_dark",
+  "animations": false,
+  "particles_enabled": false,
+  "particles_on_tick": true,
+  "particles_on_hour": true,
+  "show_cursor": true,
+  "show_seconds": true,
+  "date_format": "%d.%m.%Y",
+  "window": {
+    "x": null,
+    "y": null,
+    "width": 900,
+    "height": 560,
+    "fullscreen": false
+  }
+}
