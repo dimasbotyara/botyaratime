@@ -25,4 +25,5 @@ ENV/
 Thumbs.db
 
 # App runtime data (local user settings)
-*.settings.json
+*_settings.json
+botyaratime_settings.json
