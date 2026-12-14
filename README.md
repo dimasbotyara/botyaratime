@@ -69,7 +69,7 @@ The resulting archive is written to `release-assets/`.
 
 ## Automated releases
 
-Pushing a version tag such as `v1.0.0` starts the GitHub Actions release workflow. It builds standalone Windows, Linux, and macOS packages, then creates a GitHub Release and attaches all three platform archives:
+Pushing a version tag such as `v1.0.1` starts the GitHub Actions release workflow. It builds standalone Windows and Linux packages, then creates a GitHub Release and attaches both platform archives:
 
 ```bash
 git tag -a v1.0.0 -m "botyaratime v1.0.0"
