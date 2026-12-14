@@ -69,7 +69,7 @@ python scripts/package_release.py --version dev
 
 ## Автоматические релизы
 
-После отправки Git-тега версии, например `v1.0.0`, GitHub Actions автоматически соберёт автономные версии для Windows, Linux и macOS, создаст GitHub Release и приложит к нему все три архива:
+После отправки Git-тега версии, например `v1.0.1`, GitHub Actions автоматически соберёт автономные версии для Windows и Linux, создаст GitHub Release и приложит оба архива:
 
 ```bash
 git tag -a v1.0.0 -m "botyaratime v1.0.0"
