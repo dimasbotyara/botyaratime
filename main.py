@@ -14,7 +14,7 @@ import datetime
 
 import pygame
 
-from config import FPS, MIN_WIDTH, MIN_HEIGHT
+from config import FPS, FONT_BOLD, FONT_REGULAR, MIN_WIDTH, MIN_HEIGHT
 from settings_manager import load_settings, save_settings
 from themes import THEMES
 from localization import t
@@ -26,15 +26,23 @@ import emoji_text
 
 def make_fonts():
     pygame.font.init()
+
+    def load_font(size, bold=False):
+        bundled_font = FONT_BOLD if bold else FONT_REGULAR
+        try:
+            return pygame.font.Font(str(bundled_font), size)
+        except (OSError, pygame.error):
+            return pygame.font.SysFont("sans", size, bold=bold)
+
     return {
-        "clock": pygame.font.SysFont("Segoe UI, Arial", 120, bold=True),
-        "date": pygame.font.SysFont("Segoe UI, Arial", 34),
-        "big": pygame.font.SysFont("Segoe UI, Arial", 44, bold=True),
-        "medium_bold": pygame.font.SysFont("Segoe UI, Arial", 26, bold=True),
-        "medium": pygame.font.SysFont("Segoe UI, Arial", 24),
-        "small_bold": pygame.font.SysFont("Segoe UI, Arial", 20, bold=True),
-        "small": pygame.font.SysFont("Segoe UI, Arial", 20),
-        "tiny": pygame.font.SysFont("Segoe UI, Arial", 15),
+        "clock": load_font(120, bold=True),
+        "date": load_font(34),
+        "big": load_font(44, bold=True),
+        "medium_bold": load_font(26, bold=True),
+        "medium": load_font(24),
+        "small_bold": load_font(20, bold=True),
+        "small": load_font(20),
+        "tiny": load_font(15),
     }
 
 
