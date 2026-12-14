@@ -5,14 +5,17 @@
 Штатный pygame.font не умеет цветные эмодзи-глифы (вместо них — пустые
 квадраты), поэтому строку разбиваем на куски "обычный текст" / "эмодзи"
 и рисуем их разными шрифтами через PIL, а результат конвертируем в
-pygame.Surface. Если Pillow или подходящих шрифтов на системе нет —
-тихо откатываемся на обычный pygame-рендер (без эмодзи, но без краша).
+pygame.Surface. Шрифты приложения находятся в assets/fonts и включаются в
+сборку. Если Pillow или комплектные шрифты недоступны, используется обычный
+pygame-рендер (без цветных эмодзи, но без краша).
 """
 import os
 import re
 import functools
 
 import pygame
+
+from config import EMOJI_FONT, FONT_BOLD, FONT_REGULAR
 
 try:
     from PIL import Image, ImageDraw, ImageFont
@@ -34,37 +37,8 @@ _EMOJI_PATTERN = re.compile(
     flags=re.UNICODE,
 )
 
-# Захардкоженные пути - последний рубеж, если ничего не нашлось ни через
-# pygame/fontconfig, ни через glob-поиск по стандартным папкам ОС.
-_EMOJI_FONT_CANDIDATES = [
-    "/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf",
-    "/usr/share/fonts/noto/NotoColorEmoji.ttf",
-    "/usr/share/fonts/truetype/noto-emoji/NotoColorEmoji.ttf",
-    "/usr/share/fonts/google-noto-emoji/NotoColorEmoji.ttf",
-    "/usr/share/fonts/google-noto/NotoColorEmoji.ttf",
-    "C:/Windows/Fonts/seguiemj.ttf",
-    "/System/Library/Fonts/Apple Color Emoji.ttc",
-]
-
-_TEXT_FONT_CANDIDATES = [
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-    "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
-    "/usr/share/fonts/liberation/LiberationSans-Bold.ttf",
-    "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
-    "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
-    "C:/Windows/Fonts/segoeuib.ttf",
-    "C:/Windows/Fonts/segoeui.ttf",
-    "C:/Windows/Fonts/arialbd.ttf",
-    "C:/Windows/Fonts/arial.ttf",
-    "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
-    "/System/Library/Fonts/Supplemental/Arial.ttf",
-    "/System/Library/Fonts/Helvetica.ttc",
-]
-
-# Названия шрифтов, которые пробуем найти через pygame/SDL2 (а оно, в свою
-# очередь, использует fontconfig на Linux, DirectWrite на Windows, CoreText
-# на macOS) - это надёжнее захардкоженных путей и работает на любой ОС.
+# Приоритет — шрифты, включённые в проект и сборку. Системные варианты
+# остаются запасным вариантом для запуска исходников без папки assets.
 _TEXT_FONT_NAMES = [
     "notosans", "dejavusans", "liberationsans", "arial",
     "segoeui", "helvetica", "verdana", "freesans", "sans",
@@ -73,19 +47,6 @@ _EMOJI_FONT_NAMES = [
     "notocoloremoji", "noto color emoji", "notoemoji",
     "segoeuiemoji", "segoe ui emoji", "applecoloremoji",
     "apple color emoji", "twemoji", "emojione color",
-]
-
-# Стандартные папки со шрифтами по ОС - шаримся glob'ом, если ни имя,
-# ни готовый путь не сработали.
-_FONT_SEARCH_DIRS = [
-    "/usr/share/fonts",
-    "/usr/local/share/fonts",
-    os.path.expanduser("~/.fonts"),
-    os.path.expanduser("~/.local/share/fonts"),
-    "C:/Windows/Fonts",
-    "/System/Library/Fonts",
-    "/Library/Fonts",
-    os.path.expanduser("~/Library/Fonts"),
 ]
 
 
@@ -136,50 +97,27 @@ def _pygame_match_font(names, bold=False):
     return None
 
 
-def _glob_search(patterns):
-    """Ищет файлы шрифтов по маске в стандартных папках ОС."""
-    for base in _FONT_SEARCH_DIRS:
-        if not os.path.isdir(base):
-            continue
-        for root, _dirs, files in os.walk(base):
-            for fname in files:
-                low = fname.lower()
-                if low.endswith((".ttf", ".ttc", ".otf")) and any(p in low for p in patterns):
-                    return os.path.join(root, fname)
-    return None
-
-
-def _find_font(hardcoded, name_list, bold, glob_patterns):
-    # 1. Пытаемся через pygame/SDL2 (fontconfig / DirectWrite / CoreText)
-    path = _pygame_match_font(name_list, bold=bold)
-    if path and os.path.exists(path):
-        return path
-    # 2. Захардкоженные типовые пути по ОС
-    for p in hardcoded:
-        if os.path.exists(p):
-            return p
-    # 3. Полный обход стандартных папок со шрифтами по маске имени
-    return _glob_search(glob_patterns)
-
-
-@functools.lru_cache(maxsize=1)
-def _text_font_path():
-    patterns = ["dejavusans", "notosans", "liberationsans", "arial", "segoeui", "verdana"]
-    return _find_font(_TEXT_FONT_CANDIDATES, _TEXT_FONT_NAMES, False, patterns)
+@functools.lru_cache(maxsize=2)
+def _text_font_path(bold=False):
+    bundled_font = FONT_BOLD if bold else FONT_REGULAR
+    if bundled_font.is_file():
+        return str(bundled_font)
+    return _pygame_match_font(_TEXT_FONT_NAMES, bold=bold)
 
 
 @functools.lru_cache(maxsize=1)
 def _emoji_font_path():
-    # 1. fontconfig напрямую (самый надёжный способ на Linux)
+    if EMOJI_FONT.is_file():
+        return str(EMOJI_FONT)
+
+    # When running unpackaged source, permit a system emoji font as a fallback.
     path = _fc_lookup_emoji_path()
     if path and os.path.exists(path):
         return path
-    # 2. через SDL2 / захардкоженные пути / glob
-    patterns = ["coloremoji", "emoji"]
-    path = _find_font(_EMOJI_FONT_CANDIDATES, _EMOJI_FONT_NAMES, False, patterns)
-    if path:
+    path = _pygame_match_font(_EMOJI_FONT_NAMES)
+    if path and os.path.exists(path):
         return path
-    # 3. эмодзи-шрифта в системе действительно нет - предупреждаем один раз
+
     _warn_no_emoji_font()
     return None
 
@@ -201,15 +139,15 @@ def _warn_no_emoji_font():
     return True
 
 
-@functools.lru_cache(maxsize=64)
-def _load_text_font(size):
-    path = _text_font_path()
+@functools.lru_cache(maxsize=128)
+def _load_text_font(size, bold=False):
+    path = _text_font_path(bold=bold)
     if path:
         try:
             return ImageFont.truetype(path, size)
         except OSError:
             pass
-    return None  # сигнал наверх: нормального шрифта нет вообще, уходим в pygame-fallback
+    return None  # fallback to pygame if no bundled or system font can be loaded
 
 
 @functools.lru_cache(maxsize=1)
@@ -281,7 +219,7 @@ def render_text(text, size=20, color=(255, 255, 255), bold=True):
     if not PIL_AVAILABLE or not text:
         return _pygame_fallback(text, size, color, bold)
 
-    text_font = _load_text_font(size)
+    text_font = _load_text_font(size, bold=bold)
     if text_font is None:
         # Ни один нормальный TTF-шрифт с кириллицей/юникодом не найден -
         # PIL.ImageFont.load_default() рисует только ASCII квадратиками,
@@ -337,5 +275,9 @@ def render_text(text, size=20, color=(255, 255, 255), bold=True):
 
 def _pygame_fallback(text, size, color, bold):
     pygame.font.init()
-    font = pygame.font.SysFont("Segoe UI, Arial", size, bold=bold)
+    bundled_font = FONT_BOLD if bold else FONT_REGULAR
+    try:
+        font = pygame.font.Font(str(bundled_font), size)
+    except (OSError, pygame.error):
+        font = pygame.font.SysFont("sans", size, bold=bold)
     return font.render(text, True, color)
