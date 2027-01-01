@@ -66,16 +66,37 @@ def create_window(settings):
     return surface
 
 
-def draw_gradient_bg(surface, top_color, bottom_color):
-    w, h = surface.get_size()
-    if h <= 0:
-        return
-    for y in range(h):
-        ratio = y / h
+_BG_CACHE = {}
+_BG_CACHE_LIMIT = 8
+
+
+def _gradient_surface(width, height, top_color, bottom_color):
+    """Градиент пересоздаётся только при смене темы или размера окна —
+    раньше он рисовался попиксельно каждый кадр."""
+    key = (width, height, top_color, bottom_color)
+    cached = _BG_CACHE.get(key)
+    if cached is not None:
+        return cached
+
+    surface = pygame.Surface((width, height))
+    for y in range(height):
+        ratio = y / (height - 1) if height > 1 else 0.0
         r = top_color[0] + (bottom_color[0] - top_color[0]) * ratio
         g = top_color[1] + (bottom_color[1] - top_color[1]) * ratio
         b = top_color[2] + (bottom_color[2] - top_color[2]) * ratio
-        pygame.draw.line(surface, (int(r), int(g), int(b)), (0, y), (w, y))
+        pygame.draw.line(surface, (int(r), int(g), int(b)), (0, y), (width, y))
+
+    if len(_BG_CACHE) >= _BG_CACHE_LIMIT:
+        _BG_CACHE.clear()
+    _BG_CACHE[key] = surface
+    return surface
+
+
+def draw_gradient_bg(surface, top_color, bottom_color):
+    w, h = surface.get_size()
+    if w <= 0 or h <= 0:
+        return
+    surface.blit(_gradient_surface(w, h, top_color, bottom_color), (0, 0))
 
 
 def draw_clock_screen(surface, fonts, theme, settings, time_display, now_t):
@@ -95,7 +116,7 @@ def draw_clock_screen(surface, fonts, theme, settings, time_display, now_t):
     time_rect = time_display.draw(surface, base_font, theme["fg"], w // 2, top_y, now_t)
 
     # Тонкая линия-акцент под временем
-    line_w = min(time_rect.width + 40, w - 80)
+    line_w = max(0, min(time_rect.width + 40, w - 80))
     pygame.draw.line(
         surface, theme["accent"],
         (w // 2 - line_w // 2, time_rect.bottom + 18),
@@ -127,6 +148,7 @@ def main():
 
     last_second = -1
     last_hour = -1
+    last_position_save = 0.0
     clock_t = 0.0
     running = True
 
@@ -143,8 +165,22 @@ def main():
 
             elif event.type == pygame.VIDEORESIZE:
                 if not settings["window"]["fullscreen"]:
-                    settings["window"]["width"] = event.w
-                    settings["window"]["height"] = event.h
+                    new_w = max(MIN_WIDTH, event.w)
+                    new_h = max(MIN_HEIGHT, event.h)
+                    settings["window"]["width"] = new_w
+                    settings["window"]["height"] = new_h
+                    if (new_w, new_h) != (event.w, event.h):
+                        surface = pygame.display.set_mode((new_w, new_h), pygame.RESIZABLE)
+
+            elif event.type == pygame.WINDOWMOVED:
+                # В обычном pygame нет get_window_position(), поэтому позиция
+                # окна запоминается по событию перемещения.
+                if not settings["window"]["fullscreen"]:
+                    settings["window"]["x"] = event.x
+                    settings["window"]["y"] = event.y
+                    if clock_t - last_position_save >= 1.0:
+                        last_position_save = clock_t
+                        save_settings(settings)
 
             elif event.type == pygame.KEYDOWN:
                 if is_first_run:
@@ -226,16 +262,6 @@ def main():
             menu.draw(surface, fonts, theme)
 
         pygame.display.flip()
-
-        # Запоминаем позицию окна (когда не в фуллскрине)
-        if not settings["window"]["fullscreen"]:
-            try:
-                x, y = surface.get_abs_offset() if hasattr(surface, "get_abs_offset") else (None, None)
-                pos = pygame.display.get_window_position() if hasattr(pygame.display, "get_window_position") else None
-                if pos:
-                    settings["window"]["x"], settings["window"]["y"] = pos
-            except Exception:
-                pass
 
     save_settings(settings)
     pygame.quit()
