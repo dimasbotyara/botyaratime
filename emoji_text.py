@@ -32,7 +32,9 @@ _EMOJI_PATTERN = re.compile(
     "\U0001F1E6-\U0001F1FF"
     "\U00002B00-\U00002BFF"
     "\U00002300-\U000023FF"
-    "\U0000FE0F"
+    "\U0000200D"  # zero width joiner — часть ZWJ-последовательностей
+    "\U000020E3"  # combining enclosing keycap
+    "\U0000FE00-\U0000FE0F"  # вариационные селекторы
     "]+",
     flags=re.UNICODE,
 )
@@ -172,16 +174,29 @@ def _emoji_strike_font():
     return None, None
 
 
-def _render_emoji_glyph(ch, target_px):
-    """Рисует один emoji-символ на 'родном' размере шрифта и ужимает до target_px."""
+@functools.lru_cache(maxsize=128)
+def _render_emoji_glyph(cluster, target_px):
+    """Рисует один графемный кластер emoji на 'родном' размере шрифта
+    и ужимает до target_px. Кластер рисуется целиком, чтобы шрифт мог собрать
+    флаг или ZWJ-последовательность в один глиф."""
     font, strike = _emoji_strike_font()
     if font is None:
         return None
-    canvas = strike * 2
-    tmp = Image.new("RGBA", (canvas, canvas), (0, 0, 0, 0))
+
+    # Ширина канвы должна вмещать самую широкую последовательность (флаг,
+    # семья, радуга и т.п.) — иначе края глифа обрезаются.
+    try:
+        probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+        text_w = int(probe.textlength(cluster, font=font))
+    except Exception:
+        text_w = strike * len(cluster)
+    canvas_w = max(strike * 2, text_w + strike * 2)
+    canvas_h = strike * 2
+
+    tmp = Image.new("RGBA", (canvas_w, canvas_h), (0, 0, 0, 0))
     d = ImageDraw.Draw(tmp)
     try:
-        d.text((0, 0), ch, font=font, embedded_color=True)
+        d.text((strike, 0), cluster, font=font, embedded_color=True)
     except Exception:
         return None
     bbox = tmp.getbbox()
@@ -197,6 +212,48 @@ def _render_emoji_glyph(ch, target_px):
         return cropped.resize((new_w, new_h), Image.LANCZOS)
     except Exception:
         return cropped.resize((new_w, new_h))
+
+
+def _is_regional_indicator(ch):
+    return "\U0001F1E6" <= ch <= "\U0001F1FF"
+
+
+def _is_emoji_modifier(ch):
+    return "\U0001F3FB" <= ch <= "\U0001F3FF"
+
+
+def _split_emoji_clusters(text):
+    """Разбивает emoji-строку на графемные кластеры.
+
+    Отдельные code point складываются в один кластер, если они образуют флаг
+    (пара regional indicator), ZWJ-последовательность (семья, профессия и т.п.),
+    а также когда за базовым символом следуют тон кожи, вариационный селектор
+    или заключённый keycap. Рисовать такой кластер нужно одной строкой через
+    Pillow — иначе шрифт/шейкер не соберёт из него единый глиф.
+    """
+    clusters = []
+    i = 0
+    n = len(text)
+    while i < n:
+        start = i
+        if _is_regional_indicator(text[i]) and i + 1 < n and _is_regional_indicator(text[i + 1]):
+            clusters.append(text[i:i + 2])
+            i += 2
+            continue
+        i += 1
+        while i < n:
+            nxt = text[i]
+            if nxt == "\u200d":  # ZWJ: склеиваем соседние символы в один глиф
+                i += 1
+                if i < n:
+                    i += 1
+                continue
+            if "\uFE00" <= nxt <= "\uFE0F" or _is_emoji_modifier(nxt) or nxt == "\u20e3":
+                i += 1
+                continue
+            break
+        clusters.append(text[start:i])
+    return clusters
 
 
 def _split_runs(text):
@@ -238,16 +295,16 @@ def render_text(text, size=20, color=(255, 255, 255), bold=True):
 
     for is_emoji, s in runs:
         if is_emoji:
-            for ch in s:
-                glyph = _render_emoji_glyph(ch, emoji_px)
+            for cluster in _split_emoji_clusters(s):
+                glyph = _render_emoji_glyph(cluster, emoji_px)
                 if glyph is not None:
                     pieces.append(("emoji_img", glyph, glyph.width))
                     total_w += glyph.width
                 else:
-                    # emoji-шрифта нет вовсе - рисуем символ обычным шрифтом
+                    # emoji-шрифта нет вовсе - рисуем кластер обычным шрифтом
                     # (может быть тофу, но хотя бы не пропадает молча)
-                    w = int(text_font.getlength(ch)) if hasattr(text_font, "getlength") else text_font.getsize(ch)[0]
-                    pieces.append(("text", ch, w))
+                    w = int(text_font.getlength(cluster)) if hasattr(text_font, "getlength") else text_font.getsize(cluster)[0]
+                    pieces.append(("text", cluster, w))
                     total_w += w
         else:
             w = int(text_font.getlength(s)) if hasattr(text_font, "getlength") else text_font.getsize(s)[0]

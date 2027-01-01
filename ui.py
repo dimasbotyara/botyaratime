@@ -17,7 +17,7 @@ class LanguageSelectScreen:
             self.index = (self.index - 1) % len(LANGUAGE_ORDER)
         elif key in (pygame.K_DOWN, pygame.K_RIGHT):
             self.index = (self.index + 1) % len(LANGUAGE_ORDER)
-        elif key == pygame.K_RETURN:
+        elif key in (pygame.K_RETURN, pygame.K_KP_ENTER):
             return LANGUAGE_ORDER[self.index]
         return None
 
@@ -27,7 +27,16 @@ class LanguageSelectScreen:
         code = LANGUAGE_ORDER[self.index]
         title = t(code, "choose_language_title")
         title_surf = emoji_text.render_text(title, size=40, color=theme["fg"], bold=True)
-        surface.blit(title_surf, title_surf.get_rect(center=(w // 2, h // 2 - 80)))
+
+        # Раскладка подстраивается под высоту окна, чтобы на минимальном
+        # размере подсказка и список языков не наезжали друг на друга.
+        count = len(LANGUAGE_ORDER)
+        spacing = min(44, max(28, (h - 170) // count))
+        block_h = (count - 1) * spacing
+        start_y = max(70, (h - block_h) // 2)
+        title_y = max(24, start_y - 78)
+
+        surface.blit(title_surf, title_surf.get_rect(center=(w // 2, title_y)))
 
         for i, lc in enumerate(LANGUAGE_ORDER):
             name = LANGUAGES[lc]["native_name"]
@@ -36,20 +45,25 @@ class LanguageSelectScreen:
             size = 26 if selected else 23
             label = ("▸ " if selected else "   ") + name
             surf = emoji_text.render_text(label, size=size, color=color, bold=selected)
-            y = h // 2 - 10 + i * 44
+            y = start_y + i * spacing
             surface.blit(surf, surf.get_rect(center=(w // 2, y)))
 
         hint = t(code, "press_enter")
         hint_surf = emoji_text.render_text(hint, size=18, color=theme["secondary"], bold=False)
-        surface.blit(hint_surf, hint_surf.get_rect(center=(w // 2, h - 50)))
+        surface.blit(hint_surf, hint_surf.get_rect(center=(w // 2, h - 40)))
 
 
 class SettingsMenu:
     """Меню настроек, открывается по E / S."""
 
+    ROW_HEIGHT = 44
+    TOP_PADDING = 64
+    BOTTOM_PADDING = 58
+
     def __init__(self, settings):
         self.settings = settings
         self.index = 0
+        self.offset = 0
         self.rows = self._build_rows()
 
     def _build_rows(self):
@@ -110,7 +124,7 @@ class SettingsMenu:
         if key == "date_preset":
             import datetime
             preview = datetime.datetime.now().strftime(s["date_format"])
-            return t(lang, "date_format"), preview
+            return t(lang, "date_preset"), preview
         return key, ""
 
     def draw(self, surface, fonts, theme):
@@ -121,8 +135,9 @@ class SettingsMenu:
         overlay.fill((0, 0, 0, 120))
         surface.blit(overlay, (0, 0))
 
-        panel_w = min(560, w - 60)
-        panel_h = min(70 + len(self.rows) * 50 + 70, h - 40)
+        panel_w = min(560, max(200, w - 24))
+        needed_h = self.TOP_PADDING + len(self.rows) * self.ROW_HEIGHT + self.BOTTOM_PADDING
+        panel_h = min(needed_h, max(220, h - 24))
         panel_x = (w - panel_w) // 2
         panel_y = (h - panel_h) // 2
 
@@ -131,10 +146,20 @@ class SettingsMenu:
         pygame.draw.rect(panel, theme["menu_border"], panel.get_rect(), width=2, border_radius=18)
 
         title_surf = emoji_text.render_text(t(lang, "settings_title"), size=26, color=theme["menu_highlight"], bold=True)
-        panel.blit(title_surf, (28, 22))
+        panel.blit(title_surf, (28, 20))
 
-        y = 70
-        for i, key in enumerate(self.rows):
+        # Если строки не помещаются, меню прокручивается за выделенным пунктом.
+        visible = max(1, (panel_h - self.TOP_PADDING - self.BOTTOM_PADDING) // self.ROW_HEIGHT)
+        offset = max(0, min(self.offset, max(0, len(self.rows) - visible)))
+        if self.index < offset:
+            offset = self.index
+        elif self.index >= offset + visible:
+            offset = self.index - visible + 1
+        self.offset = offset
+
+        y = self.TOP_PADDING
+        for i in range(offset, min(len(self.rows), offset + visible)):
+            key = self.rows[i]
             label, value = self._row_label_and_value(key, lang)
             selected = i == self.index
             row_color = theme["menu_highlight"] if selected else theme["menu_fg"]
@@ -146,12 +171,21 @@ class SettingsMenu:
             panel.blit(value_surf, (panel_w - 28 - value_surf.get_width(), y))
             if selected:
                 pygame.draw.line(panel, theme["menu_highlight"],
-                                  (28, y + 30), (panel_w - 28, y + 30), 1)
-            y += 50
+                                  (28, y + self.ROW_HEIGHT - 10),
+                                  (panel_w - 28, y + self.ROW_HEIGHT - 10), 1)
+            y += self.ROW_HEIGHT
+
+        if offset > 0:
+            pygame.draw.polygon(panel, theme["menu_fg"],
+                                 [(panel_w - 34, 30), (panel_w - 26, 38), (panel_w - 18, 30)])
+        if offset + visible < len(self.rows):
+            pygame.draw.polygon(panel, theme["menu_fg"],
+                                 [(panel_w - 34, panel_h - 26), (panel_w - 26, panel_h - 34),
+                                  (panel_w - 18, panel_h - 26)])
 
         hint1 = emoji_text.render_text(t(lang, "hint_move"), size=15, color=theme["secondary"], bold=False)
         hint2 = emoji_text.render_text(t(lang, "hint_close"), size=15, color=theme["secondary"], bold=False)
-        panel.blit(hint1, (28, panel_h - 52))
-        panel.blit(hint2, (28, panel_h - 30))
+        panel.blit(hint1, (28, panel_h - 46))
+        panel.blit(hint2, (28, panel_h - 26))
 
         surface.blit(panel, (panel_x, panel_y))

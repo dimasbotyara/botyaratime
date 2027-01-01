@@ -1,5 +1,6 @@
 """Load, migrate, and save settings in the user's OS configuration directory."""
 import copy
+import datetime
 import json
 import os
 import tempfile
@@ -11,6 +12,8 @@ from config import (
     LEGACY_SETTINGS_FILE,
     SETTINGS_FILE,
 )
+from localization import LANGUAGE_ORDER
+from themes import THEME_ORDER
 
 DEFAULT_SETTINGS = {
     "first_run": True,
@@ -31,6 +34,67 @@ DEFAULT_SETTINGS = {
         "fullscreen": False,
     },
 }
+
+
+_BOOLEAN_KEYS = (
+    "first_run",
+    "animations",
+    "particles_enabled",
+    "particles_on_tick",
+    "particles_on_hour",
+    "show_cursor",
+    "show_seconds",
+)
+
+
+def _is_valid_date_format(value):
+    if not isinstance(value, str) or not value:
+        return False
+    try:
+        datetime.datetime.now().strftime(value)
+    except (ValueError, TypeError):
+        return False
+    return True
+
+
+def sanitize_settings(settings):
+    """Приводит загруженные настройки к безопасным значениям по умолчанию.
+
+    Файл настроек может быть отредактирован вручную или получен при миграции
+    из старой версии, поэтому неизвестная тема/язык, строка вместо булева
+    значения или нечисловой размер окна не должны ронять приложение.
+    Некорректные значения заменяются значениями по умолчанию.
+    """
+    result = copy.deepcopy(settings)
+
+    for key in _BOOLEAN_KEYS:
+        if not isinstance(result.get(key), bool):
+            result[key] = copy.deepcopy(DEFAULT_SETTINGS[key])
+
+    if result.get("language") not in LANGUAGE_ORDER:
+        result["language"] = copy.deepcopy(DEFAULT_SETTINGS["language"])
+    if result.get("theme") not in THEME_ORDER:
+        result["theme"] = copy.deepcopy(DEFAULT_SETTINGS["theme"])
+    if not _is_valid_date_format(result.get("date_format")):
+        result["date_format"] = copy.deepcopy(DEFAULT_SETTINGS["date_format"])
+
+    window = result.get("window")
+    if not isinstance(window, dict):
+        result["window"] = copy.deepcopy(DEFAULT_SETTINGS["window"])
+        return result
+
+    default_window = DEFAULT_SETTINGS["window"]
+    for key in ("x", "y"):
+        value = window.get(key)
+        if value is not None and (isinstance(value, bool) or not isinstance(value, int)):
+            window[key] = copy.deepcopy(default_window[key])
+    for key in ("width", "height"):
+        value = window.get(key)
+        if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+            window[key] = copy.deepcopy(default_window[key])
+    if not isinstance(window.get("fullscreen"), bool):
+        window["fullscreen"] = copy.deepcopy(default_window["fullscreen"])
+    return result
 
 
 def _deep_merge(base, override):
@@ -60,17 +124,17 @@ def load_settings():
     """Read current settings, migrating the pre-OS-config file if found."""
     data = _read_settings(SETTINGS_FILE)
     if data is not None:
-        return _deep_merge(DEFAULT_SETTINGS, data)
+        return sanitize_settings(_deep_merge(DEFAULT_SETTINGS, data))
 
     legacy_path = Path(LEGACY_SETTINGS_FILE)
     if legacy_path != Path(SETTINGS_FILE):
         legacy_data = _read_settings(legacy_path)
         if legacy_data is not None:
-            settings = _deep_merge(DEFAULT_SETTINGS, legacy_data)
+            settings = sanitize_settings(_deep_merge(DEFAULT_SETTINGS, legacy_data))
             save_settings(settings)
             return settings
 
-    return copy.deepcopy(DEFAULT_SETTINGS)
+    return sanitize_settings(copy.deepcopy(DEFAULT_SETTINGS))
 
 
 def save_settings(settings):

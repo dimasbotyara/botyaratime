@@ -69,6 +69,53 @@ class SettingsManagerTests(unittest.TestCase):
 
         self.assertEqual(settings_manager.load_settings(), settings_manager.DEFAULT_SETTINGS)
 
+    def test_invalid_values_are_reset_to_defaults(self):
+        self.settings_file.parent.mkdir(parents=True)
+        self.settings_file.write_text(
+            json.dumps({
+                "theme": "does_not_exist",
+                "language": "xx",
+                "show_seconds": "yes",
+                "date_format": 123,
+                "window": {"width": "abc", "height": -5, "x": "left", "fullscreen": "no"},
+            }),
+            encoding="utf-8",
+        )
+
+        settings = settings_manager.load_settings()
+        defaults = settings_manager.DEFAULT_SETTINGS
+        self.assertEqual(settings["theme"], defaults["theme"])
+        self.assertEqual(settings["language"], defaults["language"])
+        self.assertIs(settings["show_seconds"], defaults["show_seconds"])
+        self.assertEqual(settings["date_format"], defaults["date_format"])
+        self.assertEqual(settings["window"]["width"], defaults["window"]["width"])
+        self.assertEqual(settings["window"]["height"], defaults["window"]["height"])
+        self.assertIsNone(settings["window"]["x"])
+        self.assertIs(settings["window"]["fullscreen"], defaults["window"]["fullscreen"])
+
+    def test_valid_values_are_preserved_after_sanitize(self):
+        self.settings_file.parent.mkdir(parents=True)
+        self.settings_file.write_text(
+            json.dumps({
+                "theme": "nord",
+                "language": "fr",
+                "show_seconds": False,
+                "date_format": "%Y-%m-%d",
+                "window": {"x": 10, "y": 20, "width": 800, "height": 600, "fullscreen": True},
+            }),
+            encoding="utf-8",
+        )
+
+        settings = settings_manager.load_settings()
+        self.assertEqual(settings["theme"], "nord")
+        self.assertEqual(settings["language"], "fr")
+        self.assertIs(settings["show_seconds"], False)
+        self.assertEqual(settings["date_format"], "%Y-%m-%d")
+        self.assertEqual(settings["window"]["x"], 10)
+        self.assertEqual(settings["window"]["y"], 20)
+        self.assertEqual(settings["window"]["width"], 800)
+        self.assertIs(settings["window"]["fullscreen"], True)
+
 
 if __name__ == "__main__":
     unittest.main()
